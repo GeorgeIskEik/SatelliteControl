@@ -1,31 +1,37 @@
 clear all
-% This method attempts to simulate a regulator and target tracking problem 
-% 
+%-------------------------------------------------------------------
+% This method simulates the dynamcis of a CubeSat-like satellite structure
+% emplying a nonlinear control method based on a Lyapunov stabillity
+% assessment. The attitude description is done in terms of Modified
+% Rodrigues Parameters(MRP) which need to be flipped to an alternative 
+% "shadow set" whenever their norm surpasses the unit sphere.
+% An error integration method and a saturated control strategy has been
+% implemented such that the steady state error is reduced to zero and
+% the requested control torque remains withing actuation bounds.
+% ------------------------------------------------------------------
 
-% Constants:
+% === Constants ===
 
 mrp_BN = [0.5, 0.7, -0.5]';
 
 w_BN = deg2rad([100, 70, -100])';
 Omega_s = deg2rad([10, 20 ,-30])';
 
-K = 0.0005;            % Attitude gain
-Ki = 100;           % z integral error variable feedback gain
-%P = diag([0.5123e-03,0.5362e-03,0.5477e-03]);
-P = 0.0005 * eye(3);    % control torque feedback gain
+K = 0.0005;                     % Attitude gain
+Ki = 100;                       % z integral error variable feedback gain
+P = 0.0005 * eye(3);            % control torque feedback gain
 
 L = [5e-5,-3e-5,2e-5]';
 global sigma_BR_prev
 sigma_BR_prev = zeros(3,1);
 global z
 z = zeros(3,1);
-%L = 0;
+
 deltaL = [5e-5,-3e-5,2e-5]';
-%deltaL = 0;
 I1 = 0.0021;
 I2 = 0.0023;
 I3 = 0.0024;
-I = diag([I1,I2,I3]); % 3x3 diag [kg*m^2]
+I = diag([I1,I2,I3]);           % 3x3 diag [kg*m^2]
 
 % Reaction wheel position vectors:
 
@@ -35,13 +41,13 @@ I = diag([I1,I2,I3]); % 3x3 diag [kg*m^2]
 
 BGall = [BG1,BG2,BG3];
 
-% reaction wheel inertia matrix
+% Reaction wheel inertia matrix
 
 Iws = 1.764e-5;
 Iwt = 7.64e-6;
 Iwg = 7.64e-6;
 
-% extract the gibal frame vectors and add them up:
+% extract the gimbal frame vectors and add them up:
 
 k = 1;
 j = 2;
@@ -55,16 +61,18 @@ end
 I_RW = I+S;
 %Gs = eye(3);
 Gs = [1 0 0;0 1 0;0 0 1];
-%%
-u_max = 0.00086;            % Nm
+
+% u_max has been calculated specifially for a pololu microgear motor
+u_max = 0.00086;                % Nm
+
 % mode selector = false for tracking method and true for regulation method
+mode = true;
 
-mode = false;
+%% === Simulation ===
 
-% Simulation
 t0 = 1;
 h = 0.01;
-time = 100;
+time = 120;
 tvec = linspace(0, time, time/h );
 prev_t = 0;
 
@@ -75,24 +83,30 @@ omega_history = zeros(length(tvec),3);
 omega_history(1,:) = w_BN'; 
 
 u_vec = zeros(length(tvec),3);
+
 % Initialiaze the target history vector
 target_history = zeros(length(tvec),3); 
-target_history(1,:) = target_attitude(0, mode)'; % store 1x3
+target_history(1,:) = target_attitude(0, mode)';                % store 1x3
+
 % Initialiaze the target rates history vector
 target_rate_history = zeros(length(tvec),3);
-target_rate_history(1,:) = target_rate(0, mode)'; % store 1x3
+target_rate_history(1,:) = target_rate(0, mode)';               % store 1x3
+
 % Initialiaze the target rates history vector
 target_rate_rate_history = zeros(length(tvec),3);
-target_rate_rate_history(1,:) = target_rate_rate(0,h, mode)'; % store 1x3
+target_rate_rate_history(1,:) = target_rate_rate(0,h, mode)';   % store 1x3
+
 % Initialiaze the attitude error history vector
 error_history = zeros(length(tvec),3); 
 error_history(1,:) = dcm_to_mrp(mrp_to_rotation_matrix(mrp_BN) * mrp_to_rotation_matrix(target_attitude(0, mode))')'; % store 1x3
+
 % Initialize the wheelspeed history vector
 omega_s_history = zeros(length(tvec),3);
 omega_s_history(1,:) = Omega_s;
-% Integral error vector
 
+% Integral error vector
 z_int_vect = zeros(length(tvec),3);
+
  for t = 2 : length(tvec)
       ti = tvec(t);
       dt = ti - prev_t;
@@ -107,11 +121,13 @@ z_int_vect = zeros(length(tvec),3);
      omega_BR = w_BN - omega_RN;
      target_rate_rate_history(t,:) = omega_RN_dot;
      % Generate Laplace noise
+
+     beta = 0;
      %beta = 0.0001;
-     beta = 0.0001;
      noise = beta * randn(3,1);
    
      % Set the initial values for relative angular velocity and positioning
+
      sigma_BR_init = zeros(3,1);
      if t == 2
          omega_BR_init = w_BN - omega_RN;
@@ -123,19 +139,21 @@ z_int_vect = zeros(length(tvec),3);
         
      omega_s_dot = OmegaSDot(Iws, u, Gs, omega_dot)';
      
-    % Integrate sigma_BN
+     % Integrate sigma_BN
      mrp_BN = mrp_BN + mrp_dot(mrp_BN, w_BN) * dt;
-    % Integrate w_BN
+
+     % Integrate w_BN
      w_BN = w_BN + omega_dot * dt;
-    % Integrate Omega_s
+
+     % Integrate Omega_s
      Omega_s = Omega_s + omega_s_dot * dt;
+
      for i = 1:length(Omega_s)
          if abs(Omega_s(i)) >= 500
              Omega_s(i) = 0;
          end
      end
       if (norm(mrp_BN)>1)
-     %if ((mrp_BN' * mrp_BN) > 1)
          mrp_BN = shadow_set(mrp_BN);
      end
 
@@ -145,23 +163,23 @@ z_int_vect = zeros(length(tvec),3);
      omega_s_history(t,:) = Omega_s';
      z_int_vect(t,:) = z';
  end
+
  mrp_norm = zeros(length(tvec),1);
+
  for i = 1 : length(mrp_history)
     mrp_norm(i) = norm(mrp_history(i,:));
  end
 
-% A = [tvec(:,3500),mrp_norm(3500,:)];
-% fprintf('Norm @ %d s: %f\n', A);
+
 error_norm = zeros(length(tvec),1);
 for i = 1 : length(error_history)
     error_norm(i) = sqrt(error_history(i,1)^2 + error_history(i,2)^2 + error_history(i,3)^2);
 end
-save('SimData.mat','omega_s_history',"omega_history","mrp_norm","error_norm","mrp_history","I_RW", "target_rate_rate_history", "target_rate_history", "z_int_vect")
-% A = [tvec(:,6000),error_norm(6000,:)];
-% fprintf('Norm sigma_BR @ %d s: %f\n', A);
+save('SimData.mat','omega_s_history',"omega_history","mrp_norm","error_norm","mrp_history","I_RW", "target_rate_rate_history", "target_rate_history", "z_int_vect","tvec")
+
 figure, 
 
-% Plots
+%% === Plots ===
 
 % Plot for Attitude
 figure(1);
@@ -173,14 +191,11 @@ plot(tvec', mrp_history(:,3), 'g', 'LineWidth', 2);
 plot(tvec', target_history(:,3), 'g--', 'LineWidth', 2);
 plot(tvec', error_norm, 'k', 'LineWidth', 2);
 
-% Title with LaTeX formatting
 title('$\textbf{Attitude Tracking Over Time}$', 'Interpreter', 'latex');
 
-% Labels for x and y axes
 xlabel('$\mathrm{Time} \, (s)$', 'Interpreter', 'latex');
 ylabel('$\mathrm{MRP}$', 'Interpreter', 'latex');
 
-% Legend with LaTeX formatting, larger font size, and bold font weight
 lgd1 = legend('$\mathrm{MRP}_1$', '$\mathrm{Target}_1$', ...
               '$\mathrm{MRP}_2$', '$\mathrm{Target}_2$', ...
               '$\mathrm{MRP}_3$', '$\mathrm{Target}_3$', ...
@@ -198,14 +213,11 @@ plot(tvec', target_rate_history(:,2), 'r--', 'LineWidth', 2);
 plot(tvec', omega_history(:,3), 'g', 'LineWidth', 2);
 plot(tvec', target_rate_history(:,3), 'g--', 'LineWidth', 2);
 
-% Title for Rates
 title('$\textbf{Angular Rate Tracking}$', 'Interpreter', 'latex');
 
-% Labels for x and y axes
 xlabel('$\mathrm{Time} \, (s)$', 'Interpreter', 'latex');
 ylabel('$\omega \, (\mathrm{rad/s})$', 'Interpreter', 'latex');
 
-% Legend for Rates with larger font size and bold font weight
 lgd2 = legend('$\omega_1$', '$\mathrm{Target Rate}_1$', ...
               '$\omega_2$', '$\mathrm{Target Rate}_2$', ...
               '$\omega_3$', '$\mathrm{Target Rate}_3$', ...
@@ -213,20 +225,18 @@ lgd2 = legend('$\omega_1$', '$\mathrm{Target Rate}_1$', ...
 set(lgd2, 'FontSize', 9, 'FontWeight', 'bold');
 
 grid on;
+
 % Plot for control torques 
 figure(3);
 plot(tvec', u_vec(:,1), 'b', 'LineWidth', 2); hold on;
 plot(tvec', u_vec(:,2), 'r', 'LineWidth', 2);
 plot(tvec', u_vec(:,3), 'g', 'LineWidth', 2);
 
-% Title for Rates
 title('$\textbf{Control torqes}$', 'Interpreter', 'latex');
 
-% Labels for x and y axes
 xlabel('$\mathrm{Time} \, (s)$', 'Interpreter', 'latex');
 ylabel('$u , (\mathrm{Nm})$', 'Interpreter', 'latex');
 
-% Legend for Rates with larger font size and bold font weight
 lgd3 = legend('$u_1$', ...
               '$u_2$', ...
               '$u_3$', ...
@@ -253,7 +263,7 @@ lgd4 = legend('$\Omega_{s1}$', ...
               'Interpreter', 'latex', 'Location', 'best');
 set(lgd4, 'FontSize', 9, 'FontWeight', 'bold');
 
-% Functions 
+%% === Functions === 
 
 % Sistem's differential equations:
 
@@ -284,10 +294,11 @@ function [u] = control(t, dt, mrp, omega, mode, K, P, I_RW, L, u_max, Gs, hs, Ki
     %                       V
     
    % Initialize sigma_BR_integral and sigma_BR_prev
+
     persistent sigma_BR_integral;
     if isempty(sigma_BR_integral)
-        sigma_BR_integral = zeros(3,1); % Initialize only on the first call
-        sigma_BR_prev = sigma_BR; % Initialize previous error
+        sigma_BR_integral = zeros(3,1);             % Initialize only on the first call
+        sigma_BR_prev = sigma_BR;                   % Initialize previous error
     end
 
     % Trapezoidal Integration Update
@@ -339,7 +350,8 @@ function Omega_s_dot = OmegaSDot(Iws, u, Gs, omega_dot)
     end 
     
 end
-% Tools and Utilities
+
+%% === Tools and Utilities ===
 
 function [M] = skew(vect)
 % A fucntion that returns the skew-symmetric matrix form of a 3x1 vector
