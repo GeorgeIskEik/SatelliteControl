@@ -20,6 +20,8 @@ As a theoretical support, my master's degree thesis describing this study will a
 3. The final version "ReactionWheelSSErrorCorrection.m" adds a method of error tracking and integration, reducing steady state error and an optimal bang-bang-like controller that keeps the actuators out of saturation while giving the most torque output capable.
 4. The animations take the system's dynamics integrated in the previous step and apply specific rotations on the solid object provided in STEP format.
 
+The final project resides in "Complete satellite dynamics simulation", anything besides is a two years prior early implementation that did not turn out successful. 
+
 ## Future developments 
 
 As the controller proved to stabilize the spacecraft in this contstructed environment, a physical implementation based on Kalman filter sensor fusion is to follow.
